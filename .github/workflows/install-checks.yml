@@ -1,0 +1,100 @@
+name: install-checks
+run-name: install checks ${{ inputs.version }} (${{ inputs.id }})
+
+# Matjar till's install checks on the files of a release before it ships (ADR-041 of the Matjar repository). The
+# release uploads its zips, signed update packs and check scripts as the pre-release candidate-<version>, then starts
+# this workflow and waits for it. Source: tools/install-checks/ in the Matjar repository; edit it there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Candidate version (x.y.z)
+        required: true
+        type: string
+      previous:
+        description: The release in production, installed then updated to the candidate (empty skips the upgrade)
+        required: false
+        type: string
+      id:
+        description: Run id given by the release, to find this run
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: install-checks-${{ inputs.version }}
+  cancel-in-progress: true
+
+# Referenced as $VERSION in scripts: an expression expanded inside `run` is code injection.
+env:
+  VERSION: ${{ inputs.version }}
+  PREVIOUS: ${{ inputs.previous }}
+  DOWNLOADS: https://downloads.matjar.oloom-ai.com/till/
+  WIX_VERSION: "7.0.1"
+
+jobs:
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Get the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not x.y.z"; exit 1; }
+          [[ -z $PREVIOUS || $PREVIOUS =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$PREVIOUS is not x.y.z"; exit 1; }
+          gh release download "candidate-$VERSION" -R "$GITHUB_REPOSITORY" -D candidate \
+            -p "matjar-till-$VERSION-linux-x64.*" -p packaging.tar.gz
+          tar -xzf candidate/packaging.tar.gz -C candidate
+      # The release with its jar trusting the TEST master, so the check can activate it with a test licence: install,
+      # sale, restart, update, rollback, then the Debian package.
+      - name: Install, sell, restart, update and roll back
+        run: |
+          candidate/packaging/check/test-twin.sh "candidate/matjar-till-$VERSION-linux-x64.zip" twin.zip
+          candidate/packaging/check/linux-install-check.sh twin.zip
+      - name: Upgrade from the release in production
+        if: ${{ inputs.previous != '' }}
+        run: |
+          curl -fsSLo previous.zip "${DOWNLOADS}matjar-till-$PREVIOUS-linux-x64.zip"
+          candidate/packaging/check/linux-upgrade-check.sh previous.zip "candidate/matjar-till-$VERSION-linux-x64.pack" "$VERSION"
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Get the candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not x.y.z"; exit 1; }
+          [[ -z $PREVIOUS || $PREVIOUS =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$PREVIOUS is not x.y.z"; exit 1; }
+          gh release download "candidate-$VERSION" -R "$GITHUB_REPOSITORY" -D candidate \
+            -p "matjar-till-$VERSION-windows-x64.*" -p packaging.tar.gz
+          tar -xzf candidate/packaging.tar.gz -C candidate
+          if [[ -n $PREVIOUS ]]; then curl -fsSLo previous.zip "${DOWNLOADS}matjar-till-$PREVIOUS-windows-x64.zip"; fi
+      - name: Install the WiX Toolset
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix eula accept wix7
+          wix extension add -g "WixToolset.Util.wixext/$env:WIX_VERSION"
+      # The upgrade from the release in production, the till started from the zip, the scripts parsed by Windows
+      # PowerShell 5.1, the service installed, repaired and uninstalled, then the MSI.
+      - name: Install checks
+        shell: powershell
+        run: |
+          $zip = "candidate\matjar-till-$env:VERSION-windows-x64.zip"
+          if ($env:PREVIOUS) {
+            candidate\packaging\check\windows-install-check.ps1 -Zip $zip -Previous previous.zip -Pack "candidate\matjar-till-$env:VERSION-windows-x64.pack"
+          } else {
+            candidate\packaging\check\windows-install-check.ps1 -Zip $zip
+          }
