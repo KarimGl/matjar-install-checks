@@ -63,8 +63,39 @@ jobs:
           curl -fsSLo previous.zip "${DOWNLOADS}matjar-till-$PREVIOUS-linux-x64.zip"
           candidate/packaging/check/linux-upgrade-check.sh previous.zip "candidate/matjar-till-$VERSION-linux-x64.pack" "$VERSION"
 
+  # The MSI's files and the next version's, signed with a key the TEST master vouches for (ADR-051): the launcher starts
+  # signed files only, and the list is signed on Linux.
+  windows-twins:
+    name: Windows test twins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Get the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not x.y.z"; exit 1; }
+          gh release download "candidate-$VERSION" -R "$GITHUB_REPOSITORY" -D candidate \
+            -p "matjar-till-$VERSION-windows-x64.zip" -p packaging.tar.gz
+          tar -xzf candidate/packaging.tar.gz -C candidate
+      - name: Make them
+        run: |
+          mkdir twins
+          check=candidate/packaging/check
+          $check/test-twin.sh "candidate/matjar-till-$VERSION-windows-x64.zip" twin.zip
+          $check/sign-test.sh twin.zip twins/msi.zip msi
+          $check/sign-test.sh twin.zip twins/next-msi.zip msi "${VERSION%.*}.$((${VERSION##*.} + 1))"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: twins
+          path: twins
+          retention-days: 1
+
   windows:
     name: Windows x64
+    needs: windows-twins
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -81,6 +112,10 @@ jobs:
             -p "matjar-till-$VERSION-windows-x64.*" -p packaging.tar.gz
           tar -xzf candidate/packaging.tar.gz -C candidate
           if [[ -n $PREVIOUS ]]; then curl -fsSLo previous.zip "${DOWNLOADS}matjar-till-$PREVIOUS-windows-x64.zip"; fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: twins
+          path: twins
       - name: Install the WiX Toolset
         shell: pwsh
         run: |
@@ -88,13 +123,11 @@ jobs:
           wix eula accept wix7
           wix extension add -g "WixToolset.Util.wixext/$env:WIX_VERSION"
       # The upgrade from the release in production, the till started from the zip, the scripts parsed by Windows
-      # PowerShell 5.1, the service installed, repaired and uninstalled, then the MSI.
+      # PowerShell 5.1, the service installed, damaged, repaired and uninstalled, then the MSI.
       - name: Install checks
         shell: powershell
         run: |
           $zip = "candidate\matjar-till-$env:VERSION-windows-x64.zip"
-          if ($env:PREVIOUS) {
-            candidate\packaging\check\windows-install-check.ps1 -Zip $zip -Previous previous.zip -Pack "candidate\matjar-till-$env:VERSION-windows-x64.pack"
-          } else {
-            candidate\packaging\check\windows-install-check.ps1 -Zip $zip
-          }
+          $upgrade = @{}
+          if ($env:PREVIOUS) { $upgrade = @{ Previous = 'previous.zip'; Pack = "candidate\matjar-till-$env:VERSION-windows-x64.pack" } }
+          candidate\packaging\check\windows-install-check.ps1 -Zip $zip -MsiZip twins\msi.zip -NextMsiZip twins\next-msi.zip @upgrade
