@@ -1,0 +1,91 @@
+name: linux-drill
+run-name: Linux drill of the release in production
+
+# A customer's first install on Linux, with nothing but what they get: the zip latest.json names on the downloads site,
+# checked against its SHA-256, unzipped, then `sudo bash install.sh` as the help centre says. No script of the Matjar
+# repository runs here. Source: tools/install-checks/ in the Matjar repository; edit it there.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: linux-drill
+  cancel-in-progress: true
+
+env:
+  DOWNLOADS: https://downloads.matjar.oloom-ai.com/till/
+
+jobs:
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Download, install, start, restart, remove
+        run: |
+          set -euo pipefail
+          step() { printf '\n== %s\n' "$*"; }
+          die() { echo "::error::$*"; exit 1; }
+          answers() {
+            for _ in $(seq 90); do
+              if got=$(curl -fsS --max-time 5 http://127.0.0.1:8090/api/till/status 2> /dev/null); then
+                [[ $(jq -r .version <<< "$got") == "$1" ]] || die "the till answers $(jq -r .version <<< "$got"), not $1"
+                return
+              fi
+              sleep 2
+            done
+            sudo journalctl -u matjar-till --no-pager -n 60 || true
+            die 'the till did not answer on http://127.0.0.1:8090'
+          }
+
+          step 'download the release latest.json names'
+          latest=$(curl -fsS "${DOWNLOADS}latest.json?$RANDOM")
+          version=$(jq -r .version <<< "$latest")
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "latest.json gives no x.y.z version: $version"
+          installer=$(jq -r .platforms.linux.installer <<< "$latest")
+          [[ $installer =~ ^matjar-till-[0-9.]+-linux-x64\.zip$ ]] || die "latest.json gives no Linux zip: $installer"
+          curl -fsSL -o "$installer" "${DOWNLOADS}${installer}"
+          sha=$(sha256sum "$installer" | cut -d' ' -f1)
+          [[ $sha == "$(jq -r .platforms.linux.sha256 <<< "$latest")" ]] || die "SHA-256 $sha does not match latest.json"
+          [[ $(stat -c %s "$installer") == "$(jq -r .platforms.linux.size <<< "$latest")" ]] || die 'size does not match latest.json'
+          echo "ok  $installer ($version), SHA-256 and size match latest.json"
+
+          step 'unzip and install, as the help centre says'
+          folder=${installer%.zip}
+          unzip -q "$installer" -d "$folder"
+          script=$(find "$folder" -name install.sh -path '*install.sh' | head -1)
+          [[ -n $script ]] || die 'no install.sh in the zip'
+          (cd "$(dirname "$script")" && sudo bash install.sh)
+
+          step 'the till runs'
+          [[ $(systemctl is-active matjar-till) == active ]] || die "the service is $(systemctl is-active matjar-till)"
+          [[ $(systemctl is-enabled matjar-till) == enabled ]] || die 'the service does not start at boot'
+          answers "$version"
+          curl -fsS --max-time 10 http://127.0.0.1:8090/ | grep -q '<app-root' || die 'the screens are not served on /'
+          curl -ksf --max-time 10 -o /dev/null https://127.0.0.1:8443/api/till/status || die 'no answer on https://127.0.0.1:8443 (the shop network)'
+          [[ -f $HOME/.config/autostart/matjar-till-kiosk.desktop ]] || die "no kiosk for $USER"
+          echo "ok  service running at boot, $version on 8090, screens served, HTTPS on 8443, kiosk set"
+
+          step 'the till code is bound to this PC'
+          # Six random characters, then two from the board id (oloom-trust MachineId.part, ADR-023 rule 7).
+          code=$(curl -fsS --max-time 10 http://127.0.0.1:8090/api/till/setup/code | jq -r .tillCode)
+          part=$(sudo cat /sys/class/dmi/id/product_uuid | python3 -c 'import hashlib,sys; a="0123456789ABCDEFGHJKMNPQRSTVWXYZ"; h=hashlib.sha256(sys.stdin.read().strip().lower().encode()).digest(); b=h[0]<<8|h[1]; print(a[b>>11]+a[b>>6&31])')
+          [[ $code =~ ^[0-9A-Z]{6}$part$ ]] || die "till code $code is not bound to this PC (expected its last two characters $part)"
+          echo "ok  till code $code bound to this PC"
+
+          step 'restart the service, as after a reboot'
+          sudo systemctl restart matjar-till
+          answers "$version"
+          [[ $(curl -fsS --max-time 10 http://127.0.0.1:8090/api/till/setup/code | jq -r .tillCode) == "$code" ]] || die 'the till code changed after a restart'
+          echo 'ok  answers again after a restart, same till code'
+
+          step 'remove, as the help centre says'
+          sudo bash /opt/matjar-till/uninstall.sh
+          if systemctl list-unit-files matjar-till.service --no-legend | grep -q matjar-till; then die 'uninstall left the service'; fi
+          sudo test -f /var/lib/matjar-till/data/till.db || die 'uninstall did not keep the database'
+          echo
+          echo "Linux drill passed for $version, as downloaded from $DOWNLOADS"
