@@ -99,6 +99,17 @@ jobs:
           if (-not (Test-Path -LiteralPath $kiosk)) { throw "no kiosk for $env:USERNAME" }
           Write-Host "ok  service running at boot, $version on 8090, screens served, HTTPS on 8443, kiosk set"
 
+          Step 'the till code is bound to this PC'
+          # Six random characters, then two from the board id (oloom-trust MachineId.part, ADR-023 rule 7).
+          $code = (Invoke-RestMethod -UseBasicParsing -TimeoutSec 10 http://127.0.0.1:8090/api/till/setup/code).tillCode
+          $uuid = (Get-CimInstance -ClassName Win32_ComputerSystemProduct).UUID.Trim().ToLowerInvariant()
+          $hash = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($uuid))
+          $bits = ([int]$hash[0] -shl 8) -bor $hash[1]
+          $alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+          $part = "$($alphabet[$bits -shr 11])$($alphabet[($bits -shr 6) -band 31])"
+          if ($code -cnotmatch "^[0-9A-Z]{6}$part$") { throw "till code $code is not bound to this PC (expected its last two characters $part)" }
+          Write-Host "ok  till code $code bound to this PC"
+
           Step 'restart the service, as after a reboot'
           Restart-Service matjar-till
           Answers $version
