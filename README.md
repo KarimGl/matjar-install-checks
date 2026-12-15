@@ -6,8 +6,8 @@ Before each release of the Matjar till, its Linux and Windows files are installe
   start, then the Debian package; and the release in production updated to the new one with its signed update pack.
 - **Windows x64**: the release in production updated to the new one, the till started from the zip, the PowerShell
   scripts, the install as a customer makes it (README.html's command and install.cmd, on files marked as downloaded,
-  with Windows' default execution policy), the service install, repair and uninstall, then the MSI (install over a zip install, repair, upgrade,
-  rollback, removal).
+  with Windows' default execution policy), the service install, repair and uninstall, then the MSI (install over a zip install, activation,
+  a sale, repair, upgrade, rollback, removal).
 
 **Windows drill** (`windows-drill` workflow, run by hand): a customer's first install of the release in production,
 with nothing else: the Windows zip `latest.json` names, downloaded from the downloads site and checked against its
