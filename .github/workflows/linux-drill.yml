@@ -55,6 +55,8 @@ jobs:
           echo "ok  $installer ($version), SHA-256 and size match latest.json"
 
           step 'unzip and install, as the help centre says'
+          # GitHub's images open /opt to every account, and the till refuses to start from there (ADR-051).
+          sudo chmod 755 /opt
           folder=${installer%.zip}
           unzip -q "$installer" -d "$folder"
           script=$(find "$folder" -name install.sh -path '*install.sh' | head -1)
