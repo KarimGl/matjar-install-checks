@@ -90,7 +90,9 @@ jobs:
 
           step "update to $version with the signed pack"
           if ! sudo /opt/matjar-till/update.sh "$PWD/$pack"; then
-            sudo journalctl -u matjar-till -u matjar-till-updater --no-pager -n 200 || true
+            sudo journalctl -u matjar-till -u matjar-till-updater --no-pager -n 40 | grep -v 'CASE WHEN' | cut -c1-200 || true
+            echo "umask under sudo: $(sudo sh -c umask), service user: $(systemctl show -p User --value matjar-till)"
+            sudo stat -c '%A %U:%G %n' /opt /opt/matjar-till /opt/matjar-till/app /opt/matjar-till/runtime /opt/matjar-till.failed /opt/matjar-till.failed/app /opt/matjar-till.previous 2> /dev/null || true
             sudo find /opt/matjar-till.failed /var/lib/matjar-till -maxdepth 3 -name '*.log' -exec sh -c 'echo "--- $1"; tail -n 80 "$1"' _ {} \; 2> /dev/null || true
             die "the update to $version failed"
           fi
