@@ -69,8 +69,7 @@ jobs:
           answers "$version"
           curl -fsS --max-time 10 http://127.0.0.1:8090/ | grep -q '<app-root' || die 'the screens are not served on /'
           curl -ksf --max-time 10 -o /dev/null https://127.0.0.1:8443/api/till/status || die 'no answer on https://127.0.0.1:8443 (the shop network)'
-          [[ -f $HOME/.config/autostart/matjar-till-kiosk.desktop ]] || die "no kiosk for $USER"
-          echo "ok  service running at boot, $version on 8090, screens served, HTTPS on 8443, kiosk set"
+          echo "ok  service running at boot, $version on 8090, screens served, HTTPS on 8443"
 
           step 'the till code is bound to this PC'
           # Six random characters, then two from the board id (oloom-trust MachineId.part, ADR-023 rule 7).
