@@ -89,7 +89,11 @@ jobs:
           echo "ok  $previous answering, till code $code"
 
           step "update to $version with the signed pack"
-          sudo /opt/matjar-till/update.sh "$PWD/$pack"
+          if ! sudo /opt/matjar-till/update.sh "$PWD/$pack"; then
+            sudo journalctl -u matjar-till -u matjar-till-updater --no-pager -n 200 || true
+            sudo find /opt/matjar-till.failed /var/lib/matjar-till -maxdepth 3 -name '*.log' -exec sh -c 'echo "--- $1"; tail -n 80 "$1"' _ {} \; 2> /dev/null || true
+            die "the update to $version failed"
+          fi
           [[ $(cat /opt/matjar-till/VERSION) == "$version" ]] || die "VERSION is $(cat /opt/matjar-till/VERSION), not $version"
           systemctl is-active --quiet matjar-till || die 'the till is not running after the update'
           answers "$version"
