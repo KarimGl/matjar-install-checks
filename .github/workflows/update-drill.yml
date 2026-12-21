@@ -79,6 +79,10 @@ jobs:
           echo "ok  $previous, to be updated to $version"
 
           step "install $previous, as the help centre says"
+          # GitHub's images open /opt to every account, by mode and by default ACL: a folder the update creates there would
+          # be refused by the launcher (ADR-051), which a shop's machine never does.
+          echo "ACL of /opt: $(getfacl -p /opt | grep -E '^(default|other)' | tr '\n' ' ')"
+          sudo setfacl -R -b /opt
           sudo chmod 755 /opt
           unzip -q "$zip" -d previous
           script=$(find previous -name install.sh | head -1)
