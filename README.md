@@ -23,7 +23,8 @@ installed as a customer does, then updated with the signed pack that `stable.pac
 as the help centre says. The pack's SHA-256 and size are checked against the channel, a withdrawn version fails the
 drill, and the till must run the new version with its screens and HTTPS served and keep the same till code. The same
 pack offered again is refused. Linux and Windows run side by side; the release to update from is the highest earlier
-one still on the downloads site, or the `previous` input.
+one still on the downloads site, or the `previous` input. With `channel: pilot` it updates with `pilot.pack`, the release
+only the pilot tills are offered, before `till-offer.sh` gives it to every till.
 
 Each release is uploaded as the pre-release `candidate-<version>`, then checked by the `install-checks` workflow. The
 releases that ship are on the Matjar downloads site, not here.

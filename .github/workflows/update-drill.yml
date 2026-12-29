@@ -1,8 +1,9 @@
 name: update-drill
-run-name: Update drill of the release in production
+run-name: Update drill of the ${{ inputs.channel || 'stable' }} channel
 
 # A shop's update, with nothing but what it gets: the release before the one in production, installed as a customer does,
-# then updated with the signed pack the stable channel (stable.pack) names, as the help centre says. The till checks the
+# then updated with the signed pack the stable channel (stable.pack) names, as the help centre says; `channel: pilot`
+# drills pilot.pack instead, the release only the pilot tills are offered. The till checks the
 # pack's signature itself. No script of the Matjar repository runs here. Source: tools/install-checks/ in the Matjar
 # repository; edit it there.
 
@@ -13,6 +14,11 @@ on:
         description: The release to update from (x.y.z); empty takes the highest earlier one still on the downloads site
         required: false
         type: string
+      channel:
+        description: The channel whose pack the till is updated with
+        type: choice
+        options: [stable, pilot]
+        default: stable
 
 permissions: {}
 
@@ -23,6 +29,7 @@ concurrency:
 env:
   DOWNLOADS: https://downloads.matjar.oloom-ai.com/till/
   PREVIOUS: ${{ inputs.previous }}
+  CHANNEL: ${{ inputs.channel || 'stable' }}
 
 jobs:
   linux:
@@ -51,8 +58,8 @@ jobs:
             die 'the till did not answer on http://127.0.0.1:8090'
           }
 
-          step 'the release the stable channel offers'
-          curl -fsSL -o stable.pack "${DOWNLOADS}stable.pack?$RANDOM"
+          step "the release the $CHANNEL channel offers"
+          curl -fsSL -o stable.pack "${DOWNLOADS}${CHANNEL}.pack?$RANDOM"
           channel=$(unzip -p stable.pack manifest.json)
           version=$(jq -r .version <<< "$channel")
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the channel gives no x.y.z version: $version"
@@ -145,11 +152,11 @@ jobs:
               throw 'the till did not answer on http://127.0.0.1:8090'
           }
 
-          Step 'the release the stable channel offers'
+          Step "the release the $($env:CHANNEL) channel offers"
           $work = Join-Path $env:RUNNER_TEMP 'update-drill'
           New-Item -ItemType Directory -Force $work | Out-Null
-          curl.exe -fsSL -o "$work\stable.pack" "$($env:DOWNLOADS)stable.pack?$(Get-Random)"
-          if ($LASTEXITCODE -ne 0) { throw 'download of stable.pack failed' }
+          curl.exe -fsSL -o "$work\stable.pack" "$($env:DOWNLOADS)$($env:CHANNEL).pack?$(Get-Random)"
+          if ($LASTEXITCODE -ne 0) { throw "download of $($env:CHANNEL).pack failed" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead("$work\stable.pack")
           try { $channel = (New-Object System.IO.StreamReader($archive.GetEntry('manifest.json').Open())).ReadToEnd() | ConvertFrom-Json } finally { $archive.Dispose() }
